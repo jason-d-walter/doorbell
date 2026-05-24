@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Doorbell 🔔</title>
+  <style>
+    :root {
+      --bg: #1a1a2e;
+      --accent: #e63946;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2.5rem;
+      background: radial-gradient(circle at 50% 30%, #25253f, var(--bg));
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #f1faee;
+      user-select: none;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(1.5rem, 6vw, 2.5rem);
+      letter-spacing: 0.5px;
+      font-weight: 700;
+    }
+    .button-wrap {
+      position: relative;
+      display: grid;
+      place-items: center;
+    }
+    #bell {
+      width: min(60vw, 260px);
+      height: min(60vw, 260px);
+      border-radius: 50%;
+      border: none;
+      cursor: pointer;
+      background: radial-gradient(circle at 35% 30%, #ff5a67, var(--accent) 60%, #b71c2b);
+      box-shadow:
+        0 20px 40px rgba(230, 57, 70, 0.4),
+        inset 0 -8px 20px rgba(0, 0, 0, 0.35),
+        inset 0 6px 14px rgba(255, 255, 255, 0.35);
+      color: #fff;
+      font-size: clamp(2rem, 12vw, 4rem);
+      transition: transform 0.08s ease, box-shadow 0.08s ease;
+    }
+    #bell:active {
+      transform: scale(0.94);
+      box-shadow:
+        0 8px 18px rgba(230, 57, 70, 0.35),
+        inset 0 -4px 12px rgba(0, 0, 0, 0.4),
+        inset 0 4px 10px rgba(255, 255, 255, 0.25);
+    }
+    .ring {
+      position: absolute;
+      width: min(60vw, 260px);
+      height: min(60vw, 260px);
+      border-radius: 50%;
+      border: 3px solid var(--accent);
+      opacity: 0;
+      pointer-events: none;
+    }
+    .ring.go {
+      animation: ring 0.6s ease-out;
+    }
+    @keyframes ring {
+      from { opacity: 0.7; transform: scale(1); }
+      to   { opacity: 0; transform: scale(1.6); }
+    }
+    #label {
+      min-height: 1.6em;
+      font-size: clamp(1.1rem, 5vw, 1.6rem);
+      font-weight: 600;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+    #label.show { opacity: 1; }
+    .hint {
+      position: fixed;
+      bottom: 1rem;
+      font-size: 0.8rem;
+      opacity: 0.4;
+    }
+  </style>
+</head>
+<body>
+  <h1>Ring the doorbell</h1>
+  <div class="button-wrap">
+    <span class="ring" id="ring"></span>
+    <button id="bell" aria-label="Ring the doorbell">🔔</button>
+  </div>
+  <div id="label"></div>
+  <div class="hint">Press the button — you never know what you'll get</div>
+
+  <script>
+    let ctx;
+    const getCtx = () => (ctx ||= new (window.AudioContext || window.webkitAudioContext)());
+
+    // Small helpers built on the Web Audio API so we ship zero audio files.
+    function tone(freq, start, dur, { type = "sine", gain = 0.3, slideTo = null } = {}) {
+      const c = getCtx();
+      const osc = c.createOscillator();
+      const g = c.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, start);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, start + dur);
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.exponentialRampToValueAtTime(gain, start + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      osc.connect(g).connect(c.destination);
+      osc.start(start);
+      osc.stop(start + dur + 0.05);
+    }
+
+    function noiseBurst(start, dur, { gain = 0.2, filterFreq = 1000, type = "lowpass" } = {}) {
+      const c = getCtx();
+      const buffer = c.createBuffer(1, c.sampleRate * dur, c.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const src = c.createBufferSource();
+      src.buffer = buffer;
+      const filter = c.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = filterFreq;
+      const g = c.createGain();
+      g.gain.setValueAtTime(gain, start);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      src.connect(filter).connect(g).connect(c.destination);
+      src.start(start);
+      src.stop(start + dur);
+    }
+
+    const sounds = {
+      "Ding dong! 🔔": (t) => {
+        tone(659.25, t, 0.7, { type: "sine", gain: 0.35 });      // E5
+        tone(523.25, t + 0.45, 1.1, { type: "sine", gain: 0.35 }); // C5
+      },
+      "Meow! 🐱": (t) => {
+        tone(600, t, 0.25, { type: "sawtooth", gain: 0.18, slideTo: 900 });
+        tone(900, t + 0.2, 0.35, { type: "sawtooth", gain: 0.18, slideTo: 500 });
+      },
+      "Moooo! 🐮": (t) => {
+        tone(160, t, 0.9, { type: "sawtooth", gain: 0.25, slideTo: 120 });
+        tone(80, t, 0.9, { type: "triangle", gain: 0.2 });
+      },
+      "FOGHORN! 🚢": (t) => {
+        tone(110, t, 1.4, { type: "square", gain: 0.22 });
+        tone(112, t, 1.4, { type: "sawtooth", gain: 0.18 });
+      },
+      "Woof! 🐶": (t) => {
+        tone(280, t, 0.18, { type: "square", gain: 0.22, slideTo: 160 });
+        tone(250, t + 0.22, 0.22, { type: "square", gain: 0.22, slideTo: 140 });
+      },
+      "Quack! 🦆": (t) => {
+        tone(420, t, 0.18, { type: "sawtooth", gain: 0.2, slideTo: 300 });
+        tone(400, t + 0.18, 0.16, { type: "sawtooth", gain: 0.2, slideTo: 280 });
+      },
+      "Rooster! 🐓": (t) => {
+        tone(700, t, 0.2, { type: "sawtooth", gain: 0.18, slideTo: 900 });
+        tone(900, t + 0.2, 0.5, { type: "sawtooth", gain: 0.18, slideTo: 600 });
+      },
+      "Knock knock! 🚪": (t) => {
+        noiseBurst(t, 0.08, { gain: 0.35, filterFreq: 400 });
+        noiseBurst(t + 0.18, 0.08, { gain: 0.35, filterFreq: 400 });
+      },
+      "Boing! 🤸": (t) => {
+        tone(200, t, 0.5, { type: "sine", gain: 0.3, slideTo: 800 });
+      },
+      "Trumpet fanfare! 🎺": (t) => {
+        tone(392, t, 0.2, { type: "sawtooth", gain: 0.2 });
+        tone(523.25, t + 0.18, 0.2, { type: "sawtooth", gain: 0.2 });
+        tone(659.25, t + 0.36, 0.5, { type: "sawtooth", gain: 0.22 });
+      },
+      "EMERGENCY! 🚨": (t) => {
+        // Two-tone siren sweep, then the spoken word.
+        tone(440, t, 0.35, { type: "sawtooth", gain: 0.2, slideTo: 880 });
+        tone(880, t + 0.35, 0.35, { type: "sawtooth", gain: 0.2, slideTo: 440 });
+        speak("Emergency!");
+      },
+    };
+
+    function speak(text) {
+      if (!("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 0.9;
+      u.pitch = 1.2;
+      u.volume = 1;
+      // Delay so the siren plays first.
+      setTimeout(() => window.speechSynthesis.speak(u), 750);
+    }
+
+    const names = Object.keys(sounds);
+    let lastName = null;
+
+    const bell = document.getElementById("bell");
+    const ring = document.getElementById("ring");
+    const label = document.getElementById("label");
+
+    function play() {
+      const c = getCtx();
+      if (c.state === "suspended") c.resume();
+
+      // Pick a random sound, avoiding an immediate repeat.
+      let name;
+      do {
+        name = names[Math.floor(Math.random() * names.length)];
+      } while (name === lastName && names.length > 1);
+      lastName = name;
+
+      sounds[name](c.currentTime + 0.02);
+
+      label.textContent = name;
+      label.classList.add("show");
+      ring.classList.remove("go");
+      void ring.offsetWidth; // restart animation
+      ring.classList.add("go");
+    }
+
+    bell.addEventListener("click", play);
+    // Spacebar / Enter as a bonus for desktop.
+    document.addEventListener("keydown", (e) => {
+      if (e.code === "Space" || e.code === "Enter") {
+        e.preventDefault();
+        play();
+      }
+    });
+  </script>
+</body>
+</html>
